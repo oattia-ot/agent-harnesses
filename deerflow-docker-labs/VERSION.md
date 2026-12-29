@@ -25,7 +25,14 @@ Initial release of the DeerFlow Docker Labs project (converted from the Pi codin
 - Six hands-on labs covering deployment, memory, sandbox, skills, subagents, and security
 - Example model configurations (`configs/model-examples.yaml`) including OMLX
 - Sample workspace
-- Ready-to-use `.env` with demo admin credentials (`admin@deerflow.demo` / `Passw0rd`)
+- Ready-to-use `.env` with demo admin credentials (`admin@deerflow.demo` / `DeerFlowLab1!`)
+- Start script defaults the admin prompt to those credentials and creates the account on startup
+- Admin account is created automatically on startup from `.env` (no prompt). Set `SKIP_ADMIN=1` to skip.
+- Model `api_key` is always written as a quoted string. Existing bare numbers in `config.yaml` are quoted before start (fixes Pydantic `string_type` on values like `1234`).
+- Admin initialize follows HTTP redirects (nginx 301 on /api/v1/auth/*) so the account is actually created
+- Menu prompts re-ask until a valid option is entered (empty or invalid input is rejected)
+- Start script loads `ADMIN_*` from the lab-root `.env` (not only `deer-flow/.env`)
+- Start script warns if the password is on DeerFlow’s common-password blocklist
 - Expanded README overview of DeerFlow (what it is, free/open-source status, capabilities, and trade-offs)
 
 ### Notes

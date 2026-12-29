@@ -25,6 +25,25 @@ warn()    { echo -e "${YELLOW}${*}${RESET}"; }
 error()   { echo -e "${RED}${*}${RESET}"; }
 title()   { echo -e "${BOLD}${BLUE}${*}${RESET}"; }
 
+# Ask until the user enters one of the allowed options.
+# Usage: ask_choice "prompt" "1|2|3"  -> sets REPLY
+ask_choice() {
+  local prompt="$1"
+  local allowed="$2"
+  local answer
+  while true; do
+    read -rp "$(echo -e "${CYAN}${prompt}${RESET}")" answer
+    # Trim whitespace
+    answer="${answer#"${answer%%[![:space:]]*}"}"
+    answer="${answer%"${answer##*[![:space:]]}"}"
+    if [ -n "$answer" ] && [[ "|$allowed|" == *"|$answer|"* ]]; then
+      REPLY="$answer"
+      return 0
+    fi
+    warn "Invalid choice. Please enter one of: ${allowed//|/, }"
+  done
+}
+
 # ---------------------------------------------------------------------------
 echo ""
 title "=========================================="
@@ -59,7 +78,8 @@ else
     echo "  ${BOLD}2)${RESET} Point to an existing full DeerFlow checkout elsewhere"
     echo "  ${BOLD}3)${RESET} Exit and fix manually"
     echo ""
-    read -rp "$(echo -e "${CYAN}Choose [1/2/3]: ${RESET}")" incomplete_choice
+    ask_choice "Choose [1/2/3]: " "1|2|3"
+    incomplete_choice="$REPLY"
 
     case "$incomplete_choice" in
       1)
@@ -147,7 +167,8 @@ echo "  ${BOLD}1)${RESET} Cloud provider (OpenAI, Anthropic, Google, DeepSeek, e
 echo "  ${BOLD}2)${RESET} Local model (Ollama, OMLX, vLLM, LM Studio, etc.)"
 echo "  ${BOLD}3)${RESET} Skip and use existing configuration"
 echo ""
-read -rp "$(echo -e "${CYAN}Choose [1/2/3]: ${RESET}")" choice
+ask_choice "Choose [1/2/3]: " "1|2|3"
+choice="$REPLY"
 
 case "$choice" in
   1)
@@ -190,7 +211,8 @@ case "$choice" in
     echo "  ${BOLD}b)${RESET} OMLX            (default http://host.docker.internal:8383/v1)"
     echo "  ${BOLD}c)${RESET} Other OpenAI-compatible endpoint"
     echo ""
-    read -rp "$(echo -e "${CYAN}Choose [a/b/c]: ${RESET}")" local_choice
+    ask_choice "Choose [a/b/c]: " "a|A|b|B|c|C"
+    local_choice="$REPLY"
 
     case "$local_choice" in
       a|A)
@@ -219,18 +241,26 @@ case "$choice" in
     read -rp "$(echo -e "${CYAN}API key (dummy is fine) [local]: ${RESET}")" api_key
     api_key=${api_key:-local}
 
+    # YAML treats bare numbers as integers. Pydantic requires api_key to be a string.
+    yaml_quote() {
+      local v="$1"
+      v=${v//\\/\\\\}
+      v=${v//\"/\\\"}
+      printf '"%s"' "$v"
+    }
+
     safe_name=$(echo "${provider_label}-${model_id}" | tr ':/' '-' | tr -cd '[:alnum:]-_')
 
     MODEL_BLOCK=$(cat <<EOF
 
 # Added by deerflow-docker-labs start script
 models:
-  - name: ${safe_name}
-    display_name: ${provider_label} ${model_id}
+  - name: $(yaml_quote "$safe_name")
+    display_name: $(yaml_quote "${provider_label} ${model_id}")
     use: langchain_openai:ChatOpenAI
-    model: ${model_id}
-    base_url: ${base_url}
-    api_key: ${api_key}
+    model: $(yaml_quote "$model_id")
+    base_url: $(yaml_quote "$base_url")
+    api_key: $(yaml_quote "$api_key")
     request_timeout: 600.0
     max_retries: 2
 EOF
@@ -262,57 +292,90 @@ EOF
 esac
 
 # ---------------------------------------------------------------------------
-# Admin account (optional — credentials stored in .env)
-# DeerFlow does not auto-create admin from env. We call the initialize API
-# after the stack is up if ADMIN_EMAIL + ADMIN_PASSWORD are set.
+# Admin account — created automatically on startup
+# Defaults: admin@deerflow.demo / DeerFlowLab1!
+# Set SKIP_ADMIN=1 to skip. DeerFlow itself does not create the admin from env;
+# this script calls POST /api/v1/auth/initialize after the stack is up.
 # ---------------------------------------------------------------------------
 echo ""
-title "Admin account (first-boot setup)"
-echo ""
-info "DeerFlow creates the first admin via POST /api/v1/auth/initialize"
-info "(only when no admin exists yet). Credentials are stored in .env."
+title "Admin account (created on startup)"
 echo ""
 
-# Load existing values if present
-ADMIN_EMAIL=$(grep -E '^ADMIN_EMAIL=' .env 2>/dev/null | cut -d= -f2- | tr -d '"' || true)
-ADMIN_PASSWORD=$(grep -E '^ADMIN_PASSWORD=' .env 2>/dev/null | cut -d= -f2- | tr -d '"' || true)
+DEFAULT_ADMIN_EMAIL="admin@deerflow.demo"
+DEFAULT_ADMIN_PASSWORD="DeerFlowLab1!"
 
-if [ -z "$ADMIN_EMAIL" ] || [ -z "$ADMIN_PASSWORD" ]; then
-  echo "  ${BOLD}1)${RESET} Set admin email + password now (saved to .env, used after start)"
-  echo "  ${BOLD}2)${RESET} Skip — create the admin later in the browser at /setup"
-  echo ""
-  read -rp "$(echo -e "${CYAN}Choose [1/2]: ${RESET}")" admin_choice
-
-  if [[ "$admin_choice" == "1" ]]; then
-    read -rp "$(echo -e "${CYAN}Admin email: ${RESET}")" ADMIN_EMAIL
-    read -rsp "$(echo -e "${CYAN}Admin password (min 8 chars, will not echo): ${RESET}")" ADMIN_PASSWORD
-    echo ""
-
-    # Basic validation
-    if [ ${#ADMIN_PASSWORD} -lt 8 ]; then
-      warn "Password is shorter than 8 characters. DeerFlow will reject it."
-      warn "You can still continue and create the admin later at /setup."
-    fi
-
-    # Persist to .env
-    if grep -q "^ADMIN_EMAIL=" .env 2>/dev/null; then
-      sed -i.bak "s|^ADMIN_EMAIL=.*|ADMIN_EMAIL=$ADMIN_EMAIL|" .env
-    else
-      echo "ADMIN_EMAIL=$ADMIN_EMAIL" >> .env
-    fi
-    if grep -q "^ADMIN_PASSWORD=" .env 2>/dev/null; then
-      sed -i.bak "s|^ADMIN_PASSWORD=.*|ADMIN_PASSWORD=$ADMIN_PASSWORD|" .env
-    else
-      echo "ADMIN_PASSWORD=$ADMIN_PASSWORD" >> .env
-    fi
-    success "Admin credentials saved to .env"
-  else
-    info "Skipping automatic admin creation. Visit /setup after the stack starts."
-    ADMIN_EMAIL=""
-    ADMIN_PASSWORD=""
+# Load existing values — prefer lab-root .env, then deer-flow/.env
+load_env_var() {
+  local key="$1"
+  local val=""
+  if [ -f "$LAB_ROOT/.env" ]; then
+    val=$(grep -E "^${key}=" "$LAB_ROOT/.env" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"' || true)
   fi
+  if [ -z "$val" ] && [ -f .env ]; then
+    val=$(grep -E "^${key}=" .env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"' || true)
+  fi
+  echo "$val"
+}
+
+ADMIN_EMAIL=$(load_env_var ADMIN_EMAIL)
+ADMIN_PASSWORD=$(load_env_var ADMIN_PASSWORD)
+SKIP_ADMIN=$(load_env_var SKIP_ADMIN)
+
+ADMIN_EMAIL=${ADMIN_EMAIL:-$DEFAULT_ADMIN_EMAIL}
+ADMIN_PASSWORD=${ADMIN_PASSWORD:-$DEFAULT_ADMIN_PASSWORD}
+
+# Common-password check (matches DeerFlow blocklist, case-insensitive)
+is_common_password() {
+  local p
+  p=$(echo "$1" | tr '[:upper:]' '[:lower:]')
+  case "$p" in
+    password|password1|password12|password123|password1234|12345678|123456789|1234567890|\
+    qwerty12|qwertyui|qwerty123|abc12345|abcd1234|iloveyou|letmein1|welcome1|welcome123|\
+    admin123|administrator|passw0rd|p@ssw0rd|monkey12|trustno1|sunshine|princess|football|\
+    baseball|superman|batman123|starwars|dragon123|master123|shadow12|michael1|jennifer|computer)
+      return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+if [ "$SKIP_ADMIN" = "1" ] || [ "$SKIP_ADMIN" = "true" ]; then
+  info "SKIP_ADMIN is set — not creating an admin. Visit /setup later."
+  ADMIN_EMAIL=""
+  ADMIN_PASSWORD=""
 else
-  success "Using existing ADMIN_EMAIL / ADMIN_PASSWORD from .env"
+  if is_common_password "$ADMIN_PASSWORD"; then
+    warn "Password is on DeerFlow's common-password blocklist. Using ${DEFAULT_ADMIN_PASSWORD}."
+    ADMIN_PASSWORD="$DEFAULT_ADMIN_PASSWORD"
+  fi
+  success "Will create admin on startup: ${ADMIN_EMAIL}"
+fi
+
+if [ -n "$ADMIN_EMAIL" ] && [ -n "$ADMIN_PASSWORD" ]; then
+  if [ ${#ADMIN_PASSWORD} -lt 8 ]; then
+    warn "Password is shorter than 8 characters. DeerFlow will reject it."
+  fi
+  if is_common_password "$ADMIN_PASSWORD"; then
+    warn "Password is on DeerFlow's common-password blocklist and will be rejected."
+    warn "Examples of rejected passwords: Passw0rd, password123, admin123"
+    warn "Using default ${DEFAULT_ADMIN_PASSWORD} instead."
+    ADMIN_PASSWORD="$DEFAULT_ADMIN_PASSWORD"
+  fi
+
+  # Persist to both lab-root .env and deer-flow/.env so later runs pick them up
+  for envfile in "$LAB_ROOT/.env" .env; do
+    [ -f "$envfile" ] || touch "$envfile"
+    if grep -q "^ADMIN_EMAIL=" "$envfile" 2>/dev/null; then
+      sed -i.bak "s|^ADMIN_EMAIL=.*|ADMIN_EMAIL=$ADMIN_EMAIL|" "$envfile"
+    else
+      echo "ADMIN_EMAIL=$ADMIN_EMAIL" >> "$envfile"
+    fi
+    if grep -q "^ADMIN_PASSWORD=" "$envfile" 2>/dev/null; then
+      sed -i.bak "s|^ADMIN_PASSWORD=.*|ADMIN_PASSWORD=$ADMIN_PASSWORD|" "$envfile"
+    else
+      echo "ADMIN_PASSWORD=$ADMIN_PASSWORD" >> "$envfile"
+    fi
+  done
+  success "Admin credentials saved (email: ${ADMIN_EMAIL})"
 fi
 
 # ---------------------------------------------------------------------------
@@ -337,7 +400,8 @@ if port_in_use "$PORT_TO_USE"; then
   warn "Port $PORT_TO_USE is in use."
   echo "  ${BOLD}1)${RESET} Use a different port"
   echo "  ${BOLD}2)${RESET} Continue anyway"
-  read -rp "$(echo -e "${CYAN}Choose [1/2]: ${RESET}")" port_choice
+  ask_choice "Choose [1/2]: " "1|2"
+  port_choice="$REPLY"
   if [[ "$port_choice" != "2" ]]; then
     read -rp "$(echo -e "${CYAN}Port [2027]: ${RESET}")" new_port
     PORT_TO_USE=${new_port:-2027}
@@ -360,6 +424,16 @@ export PORT="$PORT_TO_USE"
 # ---------------------------------------------------------------------------
 cd "$DEERFLOW_DIR" || exit 1
 
+# Quote bare numeric api_key values so Pydantic accepts them as strings.
+# YAML parses "api_key: 1234" as an int; GuardedChatOpenAI requires a string.
+if [ -f config.yaml ]; then
+  if grep -qE '^[[:space:]]*api_key:[[:space:]]*[0-9]+[[:space:]]*$' config.yaml; then
+    cp config.yaml "config.yaml.bak.$(date +%s)"
+    sed -i.bak -E 's/^([[:space:]]*api_key:[[:space:]]*)([0-9]+)([[:space:]]*)$/\1"\2"\3/' config.yaml
+    success "Quoted numeric api_key values in config.yaml (YAML was treating them as integers)."
+  fi
+fi
+
 info "Running make docker-init..."
 make docker-init || warn "docker-init had issues; continuing..."
 
@@ -377,27 +451,39 @@ if [ -n "$ADMIN_EMAIL" ] && [ -n "$ADMIN_PASSWORD" ]; then
   info "Waiting for DeerFlow to become ready, then creating admin account..."
   BASE_URL="http://127.0.0.1:${PORT_TO_USE}"
 
-  # Wait up to ~90s for the initialize endpoint to respond
+  # Wait up to ~120s. nginx often returns 301 (redirect); follow it.
   ready=0
-  for i in $(seq 1 30); do
-    if curl -sf -o /dev/null -w "%{http_code}" "$BASE_URL/api/v1/auth/setup-status" 2>/dev/null | grep -qE '200|429'; then
-      ready=1
-      break
-    fi
+  for i in $(seq 1 40); do
+    code=$(curl -sL -o /dev/null -w "%{http_code}" "$BASE_URL/api/v1/auth/setup-status" 2>/dev/null || echo "000")
+    case "$code" in
+      200|429|301|302|307|308)
+        ready=1
+        break
+        ;;
+    esac
     sleep 3
   done
 
   if [ "$ready" -eq 1 ]; then
-    # Call initialize
-    resp=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/v1/auth/initialize" \
-      -H "Content-Type: application/json" \
-      -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\"}" 2>/dev/null || true)
-    http_code=$(echo "$resp" | tail -n1)
-    body=$(echo "$resp" | sed '$d')
+    http_code=""
+    body=""
+    for attempt in 1 2 3 4 5; do
+      # -L follows 301/302 so initialize actually hits the API
+      resp=$(curl -sL -w "\n%{http_code}" -X POST "$BASE_URL/api/v1/auth/initialize" \
+        -H "Content-Type: application/json" \
+        -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\"}" 2>/dev/null || true)
+      http_code=$(echo "$resp" | tail -n1)
+      body=$(echo "$resp" | sed '$d')
+      case "$http_code" in
+        201|409|400|422) break ;;
+        *) sleep 5 ;;
+      esac
+    done
 
     case "$http_code" in
       201)
         success "Admin account created: $ADMIN_EMAIL"
+        info "Password: ${ADMIN_PASSWORD}"
         info "You can now log in at $BASE_URL"
         ;;
       409)
@@ -407,10 +493,11 @@ if [ -n "$ADMIN_EMAIL" ] && [ -n "$ADMIN_PASSWORD" ]; then
       400|422)
         warn "Admin creation rejected (HTTP $http_code). Response:"
         echo "$body"
-        warn "Password may be too weak or email invalid. Create the admin at $BASE_URL/setup"
+        warn "Create the admin manually at $BASE_URL/setup"
         ;;
       *)
         warn "Could not create admin (HTTP ${http_code:-unknown})."
+        warn "Last response body: $body"
         warn "Create the admin manually at $BASE_URL/setup"
         ;;
     esac

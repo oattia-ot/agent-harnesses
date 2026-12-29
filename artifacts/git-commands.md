@@ -1,5 +1,5 @@
 # Set version (update this value as needed)
-export VERSION="v0r1m0"
+export VERSION="v0r1m1"
 
 # Write a clean version file
 cat > release.txt << EOF

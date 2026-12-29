@@ -60,7 +60,7 @@ The start script will:
 - Guide you through model configuration (cloud, Ollama, **OMLX**, or other local)
 - Write the model into `config.yaml`
 - Check for port conflicts (default 2026) and let you choose another
-- Optionally create the first admin account from `.env` credentials
+- Create the first admin account automatically on startup from `.env` (defaults: `admin@deerflow.demo` / `DeerFlowLab1!`). Set `SKIP_ADMIN=1` to skip.
 - Run `make docker-init` and `make docker-start`
 
 Once ready, open the URL the script prints (usually **http://localhost:2026**).
@@ -81,10 +81,11 @@ Example `.env` entries (a ready-to-use `.env` is included in this package):
 
 ```env
 ADMIN_EMAIL=admin@deerflow.demo
-ADMIN_PASSWORD=Passw0rd
+ADMIN_PASSWORD=DeerFlowLab1!
 ```
 
-Change the password before using this in any shared or networked environment.
+**Password rules:** minimum 8 characters and must **not** be in DeerFlow’s common-password blocklist.  
+`Passw0rd`, `password123`, `admin123`, etc. are rejected. Change the demo password before using this beyond localhost.
 
 ### If GitHub is blocked
 
