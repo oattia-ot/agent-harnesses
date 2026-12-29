@@ -1,0 +1,18 @@
+{
+  "enabled": true,
+  "commands": [
+    "rm",
+    ["sudo", "rm"],
+    "kubectl",
+    ["gh", "repo", "delete"]
+  ],
+  "patterns": [
+    "\\b(password|secret|token|api[_-]?key)\\b"
+  ],
+  "instructions": "Be especially strict about destructive filesystem operations and any potential secret leakage. Prefer asking the user when in doubt.",
+  "judgeTimeoutMs": 15000,
+  "judgeModel": {
+    "strategy": "same-provider",
+    "costRatio": 0.5
+  }
+}
