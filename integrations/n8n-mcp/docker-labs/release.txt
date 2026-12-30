@@ -1,0 +1,4 @@
+n8n-mcp-docker-labs
+=============================
+Version: v0r1m0
+Pushed: 2026-12-30

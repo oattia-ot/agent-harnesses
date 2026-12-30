@@ -1,0 +1,59 @@
+name: pi-dev
+
+services:
+  pi:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pi-coding-agent:latest
+    container_name: pi-agent
+    stdin_open: true
+    tty: true
+    # Pass provider configuration from .env
+    environment:
+      # Primary selection
+      - LLM_PROVIDER=${LLM_PROVIDER:-anthropic}
+
+      # Cloud providers
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
+
+      # Local / OpenAI-compatible endpoints
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-}
+      - OMLX_BASE_URL=${OMLX_BASE_URL:-http://host.docker.internal:8383/v1}
+      - OMLX_MODEL=${OMLX_MODEL:-}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-}
+
+      # Common settings
+      - LLM_API_KEY=${LLM_API_KEY:-local}
+      - LLM_TEMPERATURE=${LLM_TEMPERATURE:-0.2}
+      - LLM_MAX_TOKENS=${LLM_MAX_TOKENS:-2048}
+
+      # Git identity
+      - GIT_AUTHOR_NAME=${GIT_AUTHOR_NAME:-}
+      - GIT_AUTHOR_EMAIL=${GIT_AUTHOR_EMAIL:-}
+      - GIT_COMMITTER_NAME=${GIT_COMMITTER_NAME:-}
+      - GIT_COMMITTER_EMAIL=${GIT_COMMITTER_EMAIL:-}
+
+    # Allow the container to reach services running on the host
+    # (Ollama, OMLX, vLLM, etc.)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    volumes:
+      # Mount your project/workspace (change ./workspace to your project path)
+      - ./workspace:/workspace
+      # Persistent Pi home for sessions, settings, credentials, extensions
+      - pi-agent-home:/home/node/.pi/agent
+    # Optional: mount custom configs (uncomment if using pre-seeded configs)
+    # - ./configs:/home/piuser/.pi/agent/extensions:ro
+    working_dir: /workspace
+    # No command override — the Dockerfile ENTRYPOINT ["pi"] starts the interactive TUI.
+    # Use `docker compose run --rm -it pi` (or the start-pi.sh script) to launch it.
+
+volumes:
+  pi-agent-home:
+    driver: local

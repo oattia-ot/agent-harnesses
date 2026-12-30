@@ -1,0 +1,117 @@
+name: n8n-mcp-dev
+
+services:
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n
+    restart: unless-stopped
+    ports:
+      - "${N8N_PORT:-5678}:5678"
+    environment:
+      # Owner account hints (used by the start script / documentation)
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@n8n.demo}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-N8NLab1!}
+
+      # Core n8n settings (all driven from .env)
+      - N8N_BASIC_AUTH_ACTIVE=${N8N_BASIC_AUTH_ACTIVE:-false}
+      - N8N_BASIC_AUTH_USER=${N8N_BASIC_AUTH_USER:-admin}
+      - N8N_BASIC_AUTH_PASSWORD=${N8N_BASIC_AUTH_PASSWORD:-password}
+      - N8N_HOST=${N8N_HOST:-localhost}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=${N8N_PROTOCOL:-http}
+      - WEBHOOK_URL=${WEBHOOK_URL:-http://localhost:5678/}
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:-}
+      - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
+      - GENERIC_TIMEZONE=${GENERIC_TIMEZONE:-UTC}
+      - TZ=${GENERIC_TIMEZONE:-UTC}
+      # Enable health endpoint (required on some n8n versions)
+      - QUEUE_HEALTH_CHECK_ACTIVE=true
+
+      # Model platform settings (passed so workflows / credentials can reference them)
+      - LLM_PROVIDER=${LLM_PROVIDER:-ollama}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.2:3b}
+      - OMLX_BASE_URL=${OMLX_BASE_URL:-http://host.docker.internal:8383/v1}
+      - OMLX_MODEL=${OMLX_MODEL:-}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
+      - GOOGLE_MODEL=${GOOGLE_MODEL:-}
+      - LLM_API_KEY=${LLM_API_KEY:-local}
+      - LLM_TEMPERATURE=${LLM_TEMPERATURE:-0.2}
+      - LLM_MAX_TOKENS=${LLM_MAX_TOKENS:-2048}
+    volumes:
+      - n8n_data:/home/node/.n8n
+    networks:
+      - n8n-network
+    # Allow containers to reach local model servers on the host
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      # n8n image includes wget but not curl
+      # Longer grace period; n8n can take a while on first start
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5678/healthz || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+      start_period: 90s
+
+  n8n-mcp:
+    image: ghcr.io/czlonkowski/n8n-mcp:latest
+    container_name: n8n-mcp
+    restart: unless-stopped
+    ports:
+      - "${MCP_PORT:-3000}:${MCP_PORT:-3000}"
+    environment:
+      - MCP_MODE=http
+      - NODE_ENV=production
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - PORT=${MCP_PORT:-3000}
+      - AUTH_TOKEN=${AUTH_TOKEN:?AUTH_TOKEN is required}
+      - N8N_API_URL=http://n8n:5678
+      - N8N_API_KEY=${N8N_API_KEY:-}
+      - N8N_MCP_ACCESS_TOKEN=${N8N_MCP_ACCESS_TOKEN:-}
+    volumes:
+      - n8n-mcp-data:/app/data
+    networks:
+      - n8n-network
+    depends_on:
+      n8n:
+        condition: service_started
+    healthcheck:
+      # Use wget if curl is missing in the image
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:${PORT:-3000}/health || curl -f http://127.0.0.1:${PORT:-3000}/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+
+  # Optional: uncomment to run Ollama in the same stack
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   container_name: ollama
+  #   restart: unless-stopped
+  #   volumes:
+  #     - ollama_data:/root/.ollama
+  #   networks:
+  #     - n8n-network
+  #   # ports:
+  #   #   - "${OLLAMA_PORT:-11434}:11434"
+
+volumes:
+  n8n_data:
+  n8n-mcp-data:
+  # ollama_data:
+
+networks:
+  n8n-network:
+    driver: bridge

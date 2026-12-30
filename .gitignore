@@ -1,0 +1,18 @@
+# Cloned DeerFlow source (created by start-deerflow.sh)
+harnesses/deerflow/docker-labs/deer-flow/
+
+# Environment files with secrets
+.env
+.env.bak
+**/.env
+**/.env.bak
+
+# OS / editor
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Docker volumes / local data (if any land in the tree)
+**/n8n_data/
+**/n8n-mcp-data/

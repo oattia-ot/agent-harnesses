@@ -1,0 +1,38 @@
+# Example model configurations for DeerFlow config.yaml
+# Always quote api_key. Unquoted numbers (api_key: 1234) are YAML integers
+# and DeerFlow rejects them with a Pydantic string_type error.
+
+# OpenAI
+# models:
+#   - name: gpt-4o
+#     display_name: GPT-4o
+#     use: langchain_openai:ChatOpenAI
+#     model: gpt-4o
+#     api_key: "$OPENAI_API_KEY"
+
+# Ollama (local)
+# models:
+#   - name: ollama-llama
+#     display_name: Llama (Ollama)
+#     use: langchain_openai:ChatOpenAI
+#     model: llama3.2:3b
+#     base_url: http://host.docker.internal:11434/v1
+#     api_key: "ollama"
+
+# OMLX (Apple Silicon / MLX)
+# models:
+#   - name: omlx-gemma
+#     display_name: Gemma (OMLX)
+#     use: langchain_openai:ChatOpenAI
+#     model: gemma-4-31B-it-oQ4e-mtp
+#     base_url: http://host.docker.internal:8383/v1
+#     api_key: "local"
+
+# Generic OpenAI-compatible (vLLM, LM Studio, etc.)
+# models:
+#   - name: local-model
+#     display_name: Local Model
+#     use: langchain_openai:ChatOpenAI
+#     model: your-model-name
+#     base_url: http://host.docker.internal:8000/v1
+#     api_key: "1234"

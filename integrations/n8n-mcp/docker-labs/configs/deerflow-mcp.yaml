@@ -1,0 +1,11 @@
+# DeerFlow MCP configuration snippet
+# Add this under the top-level config (or merge with your existing mcp section).
+# Replace YOUR_AUTH_TOKEN with the value from .env (AUTH_TOKEN).
+
+mcp:
+  servers:
+    n8n:
+      transport: http
+      url: http://localhost:3000/mcp
+      headers:
+        Authorization: "Bearer YOUR_AUTH_TOKEN"
